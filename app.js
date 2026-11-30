@@ -366,10 +366,9 @@ const byDelivery = (a, b) => (a.dataConsegna || '9999').localeCompare(b.dataCons
 
 // Severity: media tra importanza e urgenza della consegna (senza data conta solo l'importanza)
 const sevOf = (r) => severity(r.importanza ?? 2, r.dataConsegna ? daysTo(r.dataConsegna) : null);
-const SEV_CLS = { 1: 'scaduta', 2: 'produzione', 3: 'bozza', 4: 'grigio' };
 function severityPill(r) {
   const v = sevOf(r);
-  return `<span class="pill ${SEV_CLS[v.p]}" title="Importanza ${IMPORTANZA[v.imp]}${v.urg ? ' + urgenza consegna' : ''}">${v.label} · ${v.nome}</span>`;
+  return `<span class="pill sev sev${v.p}" title="Importanza ${IMPORTANZA[v.imp]}${v.urg ? ' + urgenza consegna' : ''}"><i class="sevdot"></i>${v.label} · ${v.nome}</span>`;
 }
 // Ordine di lavoro: prima la severity più alta, poi la consegna più vicina
 const bySeverity = (a, b) => sevOf(b).score - sevOf(a).score || byDelivery(a, b);
@@ -377,8 +376,8 @@ function severityExplain(r) {
   const v = sevOf(r);
   const u = { 4: 'molto urgente', 3: 'urgente', 2: 'entro la settimana', 1: 'con calma' }[v.urg];
   return v.urg === null
-    ? `Severity <b>${v.label} · ${v.nome}</b>: senza data di consegna conta solo l'importanza (${IMPORTANZA[v.imp]}).`
-    : `Severity <b>${v.label} · ${v.nome}</b>: media tra importanza ${IMPORTANZA[v.imp]} (${v.imp}) e consegna ${u} (${v.urg}) = ${nf(v.score, 1)}.`;
+    ? `Severity <span class="pill sev sev${v.p}"><i class="sevdot"></i>${v.label} · ${v.nome}</span> senza data di consegna conta solo l'importanza (${IMPORTANZA[v.imp]}).`
+    : `Severity <span class="pill sev sev${v.p}"><i class="sevdot"></i>${v.label} · ${v.nome}</span> media tra importanza ${IMPORTANZA[v.imp]} (${v.imp}) e consegna ${u} (${v.urg}) = ${nf(v.score, 1)}.`;
 }
 const impSelect = (id, val) => `<select id="${id}">${[4, 3, 2, 1].map((k) => `<option value="${k}" ${Number(val ?? 2) === k ? 'selected' : ''}>${{ 4: '🔴', 3: '🟠', 2: '🟡', 1: '🟢' }[k]} ${IMPORTANZA[k]}</option>`).join('')}</select>`;
 

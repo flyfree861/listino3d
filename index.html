@@ -53,6 +53,16 @@
   .pill.bozza { background:var(--accent-soft); color:var(--accent); }
   .pill.produzione { background:var(--warn-soft); color:var(--warn); }
   .pill.completato { background:var(--ok-soft); color:var(--ok); }
+  .pill.sev { display:inline-flex; align-items:center; gap:5px; }
+  .sevdot { display:inline-block; width:10px; height:10px; border-radius:50%; font-style:normal; }
+  .pill.sev1 { background:#fdecea; color:#c62828; } .sev1 .sevdot { background:#e53935; }
+  .pill.sev2 { background:#fff0e0; color:#b45309; } .sev2 .sevdot { background:#fb8c00; }
+  .pill.sev3 { background:#fff8d6; color:#8a6d00; } .sev3 .sevdot { background:#fbc02d; }
+  .pill.sev4 { background:#e6f4ea; color:#1a7f37; } .sev4 .sevdot { background:#43a047; }
+  @media (prefers-color-scheme: dark) {
+    .pill.sev1 { background:#3a1a1a; color:#ff8a80; } .pill.sev2 { background:#3a2a12; color:#ffb74d; }
+    .pill.sev3 { background:#3a3412; color:#ffe082; } .pill.sev4 { background:#173222; color:#81c784; }
+  }
   .pill.grigio { background:var(--border); color:var(--muted); }
   .pill.scaduta { background:var(--bad-soft); color:var(--bad); }
   .pill.regalo { background:var(--gift-soft); color:var(--gift); }
