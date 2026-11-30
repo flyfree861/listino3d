@@ -2,7 +2,7 @@ import { firebaseConfig, ALLOWED_EMAILS } from './firebase-config.js';
 import {
   DEFAULT_SETTINGS, parseNum, projectCosts, effectiveCosts, priceInfo, spoolUsage, spoolRemaining,
   spoolEurPerGram, giftStatus, allocateRecovery, projectResult, economics, remoteWins,
-  accessoryUnitCost, accessoryUsage, accessoryRemaining, averageSpeed, stockAlerts
+  accessoryUnitCost, accessoryUsage, accessoryRemaining, averageSpeed, stockAlerts, severity, IMPORTANZA
 } from './calc.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
 import {
@@ -364,6 +364,24 @@ function deliveryPill(p) {
 }
 const byDelivery = (a, b) => (a.dataConsegna || '9999').localeCompare(b.dataConsegna || '9999');
 
+// Severity: media tra importanza e urgenza della consegna (senza data conta solo l'importanza)
+const sevOf = (r) => severity(r.importanza ?? 2, r.dataConsegna ? daysTo(r.dataConsegna) : null);
+const SEV_CLS = { 1: 'scaduta', 2: 'produzione', 3: 'bozza', 4: 'grigio' };
+function severityPill(r) {
+  const v = sevOf(r);
+  return `<span class="pill ${SEV_CLS[v.p]}" title="Importanza ${IMPORTANZA[v.imp]}${v.urg ? ' + urgenza consegna' : ''}">${v.label} · ${v.nome}</span>`;
+}
+// Ordine di lavoro: prima la severity più alta, poi la consegna più vicina
+const bySeverity = (a, b) => sevOf(b).score - sevOf(a).score || byDelivery(a, b);
+function severityExplain(r) {
+  const v = sevOf(r);
+  const u = { 4: 'molto urgente', 3: 'urgente', 2: 'entro la settimana', 1: 'con calma' }[v.urg];
+  return v.urg === null
+    ? `Severity <b>${v.label} · ${v.nome}</b>: senza data di consegna conta solo l'importanza (${IMPORTANZA[v.imp]}).`
+    : `Severity <b>${v.label} · ${v.nome}</b>: media tra importanza ${IMPORTANZA[v.imp]} (${v.imp}) e consegna ${u} (${v.urg}) = ${nf(v.score, 1)}.`;
+}
+const impSelect = (id, val) => `<select id="${id}">${[4, 3, 2, 1].map((k) => `<option value="${k}" ${Number(val ?? 2) === k ? 'selected' : ''}>${{ 4: '🔴', 3: '🟠', 2: '🟡', 1: '🟢' }[k]} ${IMPORTANZA[k]}</option>`).join('')}</select>`;
+
 // Menu a tendina dei clienti (con "nuovo cliente")
 function clientOptions(sel, D) {
   return '<option value="">— nessun cliente —</option>' +
@@ -440,7 +458,7 @@ function projectCard(p, D) {
   }
   const sub = p.stato === 'completato' ? `completato il ${dateIt(p.completatoAt)}` : `costo ${pi ? fmt(res?.costoPezzoBuono ?? pi.costoPezzo) : '–'} /pz`;
   return `<div class="card tap" data-project="${esc(p.id)}">
-    <div class="pills">${statePill(p)}${deliveryPill(p)}${alPill}${p.preventivoInviatoAt && p.stato === 'bozza' ? '<span class="pill bozza">📤 Preventivo inviato</span>' : ''}</div>
+    <div class="pills">${p.stato !== 'completato' ? severityPill(p) : ''}${statePill(p)}${deliveryPill(p)}${alPill}${p.preventivoInviatoAt && p.stato === 'bozza' ? '<span class="pill bozza">📤 Preventivo inviato</span>' : ''}</div>
     <div class="row-top"><div class="name">${esc(p.nome)}</div><div class="muted">${sub}</div></div>
     <div class="muted">${nf(p.pezzi)} pezzi${clientName(p.clienteId, D) ? ' · 👤 ' + esc(clientName(p.clienteId, D)) : ''}${p.note ? ' · ' + esc(p.note) : ''}</div>
     ${body}</div>`;
@@ -454,8 +472,8 @@ function renderProjects() {
   const D = data();
   const q = $('searchProjects').value.trim().toLowerCase();
   const match = (p) => !q || `${p.nome} ${p.note || ''} ${clientName(p.clienteId, D)}`.toLowerCase().includes(q);
-  const prod = D.projects.filter((p) => p.stato === 'produzione' && match(p)).sort((a, b) => byDelivery(a, b) || (b.prodottoAt || 0) - (a.prodottoAt || 0));
-  const bozze = D.projects.filter((p) => p.stato === 'bozza' && match(p)).sort((a, b) => byDelivery(a, b) || String(a.nome).localeCompare(String(b.nome)));
+  const prod = D.projects.filter((p) => p.stato === 'produzione' && match(p)).sort((a, b) => bySeverity(a, b) || (b.prodottoAt || 0) - (a.prodottoAt || 0));
+  const bozze = D.projects.filter((p) => p.stato === 'bozza' && match(p)).sort((a, b) => bySeverity(a, b) || String(a.nome).localeCompare(String(b.nome)));
   if (!prod.length && !bozze.length) {
     $('projectsList').innerHTML = `<div class="empty">${q ? 'Nessun progetto trovato.' : 'Nessun progetto attivo.<br>Tocca <b>+</b> per crearne uno: puoi usarlo anche solo per calcolare un prezzo.'}</div>`;
     return;
@@ -562,7 +580,7 @@ function renderProjectPage() {
   $('projectPage').innerHTML = `
     ${reqHtml}
     <div class="card">
-      <div class="pills">${statePill(p)}${deliveryPill(p)}</div>
+      <div class="pills">${p.stato !== 'completato' ? severityPill(p) : ''}${statePill(p)}${deliveryPill(p)}</div>
       <label for="pNome">Nome progetto</label>
       <input id="pNome" value="${esc(p.nome || '')}" placeholder="es. Medagliette">
       <label for="pTotPezzi">Pezzi da produrre (totale ordine)</label>
@@ -581,8 +599,11 @@ function renderProjectPage() {
       <select id="pCliente">${clientOptions(p.clienteId, data())}</select>
       <label for="pNote">Note</label>
       <input id="pNote" value="${esc(p.note || '')}" placeholder="facoltativo">
-      <label for="pConsegna">Data di consegna (facoltativa)</label>
-      <input id="pConsegna" type="date" value="${esc(p.dataConsegna || '')}">
+      <div class="row2">
+        <div><label for="pImp">Importanza</label>${impSelect('pImp', p.importanza)}</div>
+        <div><label for="pConsegna">Consegna (facoltativa)</label><input id="pConsegna" type="date" value="${esc(p.dataConsegna || '')}"></div>
+      </div>
+      <div class="note" id="pSev" style="margin-top:6px"></div>
       ${locked ? '<p class="note">I dati di stampa sono bloccati perché il progetto è già in produzione. Per cambiarli riportalo in bozza.</p>' : ''}
     </div>
 
@@ -627,6 +648,7 @@ function renderProjectPage() {
   renderAllocs();
   renderAccs();
   renderSales();
+  if ($('pSev')) $('pSev').innerHTML = severityExplain(cur);
   updateProjectPreview();
 }
 
@@ -706,6 +728,8 @@ function readProjectForm() {
   if ($('pCliente') && $('pCliente').value !== '__new') cur.clienteId = $('pCliente').value || null;
   if ($('pFascia')) cur.fasciaPreventivo = $('pFascia').value;
   cur.dataConsegna = v('pConsegna') || null;
+  if ($('pImp')) cur.importanza = Number($('pImp').value);
+  if ($('pSev')) $('pSev').innerHTML = severityExplain(cur);
   if (cur.stato === 'bozza') {
     delete cur.piatti;
     cur.pezziPiatto = parseNum(v('pPezzi'));
@@ -998,7 +1022,7 @@ async function projectAction(act) {
     saveCur();
     const k = qty / (Number(src.pezzi) || 1);
     cur = {
-      id: uuid(), isNew: true, stato: 'bozza', nome: src.nome, note: '', clienteId: src.clienteId || null, daRegalo: src.id,
+      id: uuid(), isNew: true, stato: 'bozza', nome: src.nome, note: '', clienteId: src.clienteId || null, daRegalo: src.id, importanza: src.importanza ?? 2,
       pezzi: qty, grammi: Math.round(src.grammi * k * 100) / 100, ore: src.ore * k,
       pezziPiatto: src.pezziPiatto, grammiPiatto: src.grammiPiatto, orePiatto: src.orePiatto,
       prezzo: null, filamenti: src.filamenti.map((a) => ({ ...a, grammi: Math.round(a.grammi * k * 100) / 100 })),
@@ -1310,7 +1334,7 @@ function requestCard(r, D) {
   const stato = r.stato || 'nuova';
   const cl = clientName(r.clienteId, D);
   return `<div class="card tap" data-request="${esc(r.id)}">
-    <div class="pills"><span class="pill ${REQ_PILL[stato]}">${REQ_STATI[stato]}</span>${deliveryPill({ ...r, stato: stato === 'progetto' ? 'completato' : 'bozza' })}</div>
+    <div class="pills">${['nuova', 'lavorazione'].includes(stato) ? severityPill(r) : ''}<span class="pill ${REQ_PILL[stato]}">${REQ_STATI[stato]}</span>${deliveryPill({ ...r, stato: stato === 'progetto' ? 'completato' : 'bozza' })}</div>
     <div class="row-top"><div class="name">${esc(r.titolo)}</div><div class="muted">${dateIt(r.creataAt)}</div></div>
     <div class="muted">${r.quantita ? nf(r.quantita) + ' pezzi' : 'quantità da definire'}${cl ? ' · 👤 ' + esc(cl) : ''}${r.link ? ' · 🔗' : ''}${(r.foto || []).length ? ` · 📷 ${(r.foto || []).length}` : ''}</div>
     ${r.descrizione ? `<div class="line">${esc(String(r.descrizione).slice(0, 140))}${String(r.descrizione).length > 140 ? '…' : ''}</div>` : ''}
@@ -1322,7 +1346,7 @@ function renderRequests() {
   const D = data();
   const qs = $('searchProjects').value.trim().toLowerCase();
   const all = list('requests').filter((r) => !qs || `${r.titolo} ${r.descrizione || ''} ${clientName(r.clienteId, D)}`.toLowerCase().includes(qs));
-  const by = (st) => all.filter((r) => (r.stato || 'nuova') === st).sort((a, b) => byDelivery(a, b) || (b.creataAt || 0) - (a.creataAt || 0));
+  const by = (st) => all.filter((r) => (r.stato || 'nuova') === st).sort((a, b) => bySeverity(a, b) || (b.creataAt || 0) - (a.creataAt || 0));
   const nuove = by('nuova'), lav = by('lavorazione'), chiuse = [...by('progetto'), ...by('scartata')];
   if (!all.length) {
     $('projectsList').innerHTML = `<div class="empty">${qs ? 'Nessuna richiesta trovata.' : 'Nessuna richiesta.<br>Quando qualcuno vi chiede un oggetto, tocca <b>+</b> e scrivi cosa serve: descrizione, link, foto, cliente, quantità. Poi chi usa lo slicer lo trasforma in progetto.'}</div>`;
@@ -1392,6 +1416,8 @@ function renderRequestPage() {
         <div><label for="rQta">Quantità</label><input id="rQta" inputmode="numeric" value="${numIt(r.quantita)}" placeholder="es. 20"></div>
         <div><label for="rData">Consegna</label><input id="rData" type="date" value="${esc(r.dataConsegna || '')}"></div>
       </div>
+      <label for="rImp">Importanza</label>${impSelect('rImp', r.importanza)}
+      <div class="note" id="rSev" style="margin-top:6px">${severityExplain(r)}</div>
     </div>
     ${actions}`;
 }
@@ -1405,6 +1431,8 @@ function readRequestForm() {
   const q = Math.floor(parseNum($('rQta').value));
   r.quantita = q > 0 ? q : null;
   r.dataConsegna = $('rData').value || null;
+  r.importanza = Number($('rImp').value);
+  if ($('rSev')) $('rSev').innerHTML = severityExplain(r);
 }
 
 // Riduce la foto (lato max 1000 px, JPEG) per stare comoda nel database
@@ -1451,7 +1479,7 @@ async function requestAction(act) {
     const pid = uuid();
     put('products', pid, {
       nome: r.titolo, note: r.descrizione ? String(r.descrizione).slice(0, 120) : '', clienteId: r.clienteId || null,
-      stato: 'bozza', pezzi: r.quantita || null, dataConsegna: r.dataConsegna || null, richiestaId: r.id,
+      stato: 'bozza', pezzi: r.quantita || null, dataConsegna: r.dataConsegna || null, importanza: r.importanza ?? 2, richiestaId: r.id,
       filamenti: [], accessori: [], regalo: false, recuperoPezzi: 0, scarti: 0
     });
     r.stato = 'progetto'; r.projectId = pid; r.presaDa = r.presaDa || currentUser?.email || '';
@@ -1472,7 +1500,9 @@ function bindRequestPage() {
     if (b.dataset.delfoto !== undefined) { readRequestForm(); curReq.foto.splice(Number(b.dataset.delfoto), 1); return renderRequestPage(); }
     if (b.dataset.ract) requestAction(b.dataset.ract);
   });
+  page.addEventListener('input', (e) => { if (['rData', 'rImp'].includes(e.target.id)) readRequestForm(); });
   page.addEventListener('change', async (e) => {
+    if (['rData', 'rImp'].includes(e.target.id)) readRequestForm();
     if (e.target.id === 'rCliente' && e.target.value === '__new') { await resolveClientSelect(e.target); return; }
     if (e.target.id === 'rFotoIn') {
       readRequestForm();

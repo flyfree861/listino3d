@@ -315,3 +315,29 @@ export function stockAlerts(p, { spools, accessories, projects, s }) {
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Severity / priorità (stile matrice ITIL "impatto × urgenza", usata anche in Salesforce):
+// - importanza (impatto) scelta a mano: 1 Bassa, 2 Media, 3 Alta, 4 Critica
+// - urgenza calcolata dalla data di consegna: scaduta/oggi/domani 4, 2-3 giorni 3, 4-7 giorni 2, oltre 1
+// - severity = media delle due; senza data conta solo l'importanza
+// - livello: P1 (≥ 3,5) · P2 (≥ 2,5) · P3 (≥ 1,5) · P4
+// ---------------------------------------------------------------------------
+export const IMPORTANZA = { 1: 'Bassa', 2: 'Media', 3: 'Alta', 4: 'Critica' };
+export const LIVELLI = { 1: 'Critica', 2: 'Alta', 3: 'Media', 4: 'Bassa' };   // P1..P4
+
+export function urgencyFromDays(days) {
+  if (days === null || days === undefined || isNaN(days)) return null;
+  if (days <= 1) return 4;
+  if (days <= 3) return 3;
+  if (days <= 7) return 2;
+  return 1;
+}
+
+export function severity(importanza, days) {
+  const imp = Math.min(4, Math.max(1, Math.round(num(importanza) || 2)));
+  const urg = urgencyFromDays(days);
+  const score = urg === null ? imp : (imp + urg) / 2;
+  const p = score >= 3.5 ? 1 : score >= 2.5 ? 2 : score >= 1.5 ? 3 : 4;
+  return { imp, urg, score, p, label: `P${p}`, nome: LIVELLI[p] };
+}
