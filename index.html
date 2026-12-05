@@ -132,6 +132,7 @@
   .avrow { display:flex; gap:8px; align-items:center; margin-top:10px; }
   .avrow select { flex:1; font-size:15px; padding:9px 10px; }
   .avWa { background:var(--ok-soft); color:var(--ok); padding:8px 12px; font-size:18px; }
+  #updateBar { position:sticky; top:0; z-index:6; width:100%; border-radius:0; background:var(--accent); color:#fff; padding:12px; font-size:15px; }
   .seg { display:flex; background:var(--card); border:1px solid var(--border); border-radius:12px; padding:4px; margin-bottom:12px; gap:4px; }
   .seg button { flex:1; background:none; color:var(--muted); padding:10px; font-size:15px; border-radius:9px; }
   .seg button.active { background:var(--accent-soft); color:var(--accent); }
@@ -147,6 +148,7 @@
   </div>
 </header>
 
+<button id="updateBar" class="hidden">🔄 È disponibile una nuova versione dell'app — tocca per aggiornare</button>
 <main>
   <section id="v-loading"><div class="empty">Caricamento…</div></section>
 

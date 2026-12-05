@@ -1,5 +1,5 @@
 // Service worker: rende l'app installabile e utilizzabile anche senza internet.
-const CACHE = 'listino3d-v20';
+const CACHE = 'listino3d-v21';   // stesso valore di APP_VERSION in app.js e di version.json
 const SHELL = [
   './', './index.html', './app.js', './calc.js', './firebase-config.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'
@@ -27,7 +27,9 @@ self.addEventListener('fetch', (e) => {
   if (sameOrigin) {
     // File dell'app: prima la rete (così gli aggiornamenti arrivano), se offline la copia salvata
     e.respondWith(
-      fetch(req).then((res) => {
+      // no-cache: chiede sempre al server se il file è cambiato (niente versioni vecchie dalla cache del browser)
+      fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then((res) => {
+        if (url.pathname.endsWith('/version.json')) return res;
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(req, copy));
         return res;

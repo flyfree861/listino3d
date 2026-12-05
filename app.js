@@ -13,6 +13,8 @@ import {
   getFirestore, collection, doc, getDocs, writeBatch, onSnapshot, setDoc, deleteDoc, query, where
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 
+// Versione dell'app: quando su GitHub ce n'è una nuova (version.json) compare l'avviso "Aggiorna"
+const APP_VERSION = 'listino3d-v21';
 const SQLJS_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.17.0/';
 const COLLS = ['products', 'spools', 'sales', 'accessories', 'requests', 'clients', 'users'];   // progetti, bobine, vendite, accessori, richieste, clienti
 const $ = (id) => document.getElementById(id);
@@ -2149,8 +2151,36 @@ async function login() {
   }
 }
 
+// Controlla se è uscita una versione nuova dell'app
+let updateShown = false;
+async function checkUpdate() {
+  if (updateShown || !navigator.onLine) return;
+  try {
+    const r = await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' });
+    const { v } = await r.json();
+    if (v && v !== APP_VERSION) {
+      updateShown = true;
+      $('updateBar').classList.remove('hidden');
+    }
+  } catch { /* offline o file mancante: riprovo più tardi */ }
+}
+async function applyUpdate() {
+  $('updateBar').textContent = 'Aggiorno…';
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    if (reg) await reg.update();
+    const keys = await caches.keys();
+    await Promise.all(keys.map((k) => caches.delete(k)));
+  } catch { /* niente */ }
+  location.reload();
+}
+
 async function start() {
   bindEvents();
+  $('updateBar').addEventListener('click', applyUpdate);
+  checkUpdate();
+  setInterval(checkUpdate, 5 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
   try {
     await openLocalDb();
   } catch (e) {

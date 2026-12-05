@@ -82,7 +82,9 @@ I prezzi suggeriti sono il costo × il ricarico (+ l'eventuale quota di recupero
 Console Firebase → **Authentication → Metodo di accesso → Aggiungi nuovo provider → Google** → attiva, scegli l'email di supporto → Salva. Poi pubblica le regole aggiornate di `firestore.rules` (Firestore → Regole → incolla → Pubblica).
 
 ## Aggiornare l'app
-Se modifichi un file, ricaricalo su GitHub. I telefoni prendono la nuova versione alla successiva apertura con internet.
+Quando su GitHub c'è una versione nuova, in cima all'app compare la barra **"🔄 È disponibile una nuova versione — tocca per aggiornare"** (il controllo avviene all'apertura, quando torni sull'app e ogni 5 minuti). La pagina cliente si aggiorna da sola.
+
+Per chi modifica il codice: a ogni rilascio cambia la versione in **tre posti uguali**: `APP_VERSION` in `app.js`, `CACHE` in `sw.js` e `version.json`.
 
 ## Costi
 Con due utenti e qualche centinaio di prodotti restate molto sotto i limiti gratuiti di Firebase Spark.

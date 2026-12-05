@@ -14,6 +14,17 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const dateLong = (iso) => new Date(iso + 'T00:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
 const when = (ms) => new Date(ms).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
+// Se esce una versione nuova della pagina, si ricarica da sola quando il cliente torna sulla pagina
+let firstVersion = null;
+async function checkVersion() {
+  try {
+    const { v } = await (await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' })).json();
+    if (firstVersion === null) firstVersion = v; else if (v !== firstVersion) location.reload();
+  } catch { /* offline */ }
+}
+checkVersion();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
+
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const fs = getFirestore(app);
