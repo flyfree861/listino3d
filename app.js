@@ -1121,7 +1121,7 @@ function bindProjectPage() {
   });
   const onEdit = async (e) => {
     if (['sPezzi', 'sPrezzo', 'sData'].includes(e.target.id)) return;
-    if (e.target.id === 'mIn') {
+    if (e.target.id === 'mIn' || e.target.id === 'mCam') {
       if (e.type !== 'change') return;
       const files = [...e.target.files];
       $('pMedia').querySelector('.note').textContent = 'Caricamento in corso…';
@@ -1466,7 +1466,10 @@ function renderRequestPage() {
       <div id="rFoto" style="display:flex;flex-wrap:wrap;gap:8px">${r.foto.map((f, i) => `
         <div style="position:relative"><img src="${f}" data-zoom="${i}" style="width:96px;height:96px;object-fit:cover;border-radius:10px;border:1px solid var(--border)">
         <button data-delfoto="${i}" aria-label="Rimuovi foto" style="position:absolute;top:-6px;right:-6px;padding:2px 8px;border-radius:999px;background:var(--bad);color:#fff;font-size:13px">✕</button></div>`).join('')}</div>
-      ${r.foto.length < 3 ? `<label class="btn ghost small" style="display:inline-block;margin-top:10px">+ Aggiungi foto<input id="rFotoIn" type="file" accept="image/*" multiple hidden></label>` : ''}
+      ${r.foto.length < 3 ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+        <label class="btn small" style="display:inline-block">📷 Scatta foto<input id="rFotoCam" type="file" accept="image/*" capture="environment" hidden></label>
+        <label class="btn ghost small" style="display:inline-block">🖼️ Dalla galleria<input id="rFotoIn" type="file" accept="image/*" multiple hidden></label>
+      </div>` : ''}
       <p class="note">Fino a 3 foto (screenshot del messaggio, foto dell'oggetto…). Vengono ridotte per occupare poco spazio.</p>
     </div>
     <div class="card">
@@ -1568,7 +1571,7 @@ function bindRequestPage() {
   page.addEventListener('change', async (e) => {
     if (['rData', 'rImp'].includes(e.target.id)) readRequestForm();
     if (e.target.id === 'rCliente' && e.target.value === '__new') { await resolveClientSelect(e.target); return; }
-    if (e.target.id === 'rFotoIn') {
+    if (e.target.id === 'rFotoIn' || e.target.id === 'rFotoCam') {
       readRequestForm();
       for (const f of [...e.target.files].slice(0, 3 - curReq.foto.length)) {
         try { curReq.foto.push(await shrinkImage(f)); } catch { toast('Non riesco a leggere questa foto'); }
@@ -1855,7 +1858,10 @@ async function renderMediaBox() {
   box.innerHTML = title + (groups === null ? '<p class="note">Serve internet per vedere e caricare le foto.</p>' : `
     <div style="display:flex;flex-wrap:wrap;gap:8px">${imgs.map((g) => `<div style="position:relative"><a href="data:${g.mime};base64,${g.docs[0].data}" target="_blank"><img src="data:${g.mime};base64,${g.docs[0].data}" style="width:96px;height:96px;object-fit:cover;border-radius:10px;border:1px solid var(--border)"></a>
       <button data-mdel="${esc(g.groupId)}" aria-label="Elimina foto" style="position:absolute;top:-6px;right:-6px;padding:2px 8px;border-radius:999px;background:var(--bad);color:#fff;font-size:13px">✕</button></div>`).join('')}</div>
-    <label class="btn ghost small" style="display:inline-block;margin-top:10px">+ Aggiungi foto<input id="mIn" type="file" accept="image/*" multiple hidden></label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+      <label class="btn small" style="display:inline-block">📷 Scatta foto<input id="mCam" type="file" accept="image/*" capture="environment" hidden></label>
+      <label class="btn ghost small" style="display:inline-block">🖼️ Dalla galleria<input id="mIn" type="file" accept="image/*" multiple hidden></label>
+    </div>
     <p class="note">Render o screenshot del modello da più angolazioni (da Bambu Studio o dal telefono), oppure foto del pezzo stampato. ${cur.portale ? 'Il cliente le vede nella sua pagina.' : 'Se attivi la pagina cliente le vedrà anche lui.'}</p>`);
   box._groups = imgs;
 }
