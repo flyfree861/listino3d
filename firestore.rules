@@ -13,7 +13,7 @@ service cloud.firestore {
         && dati.clientEmail == request.auth.token.email.lower();
     }
 
-    // Pagina cliente: stato, ETA, foto e modello dell'ordine (mai costi)
+    // Pagina cliente: stato, ETA e foto dell'ordine (mai costi)
     match /portal/{id} {
       allow read: if autorizzato() || cliente(resource.data);
       allow write: if autorizzato();
