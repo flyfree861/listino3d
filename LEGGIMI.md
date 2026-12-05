@@ -64,6 +64,11 @@ In alto a destra vedi lo stato: *Sincronizzato*, *N da inviare* oppure *Offline*
 - **Data di consegna (facoltativa):** nell'elenco compare quanto manca; in rosso se è oggi o scaduta, in arancione se mancano 3 giorni o meno. I progetti con consegna più vicina stanno in cima.
 - **Richieste** (in Progetti → 📥 Richieste): quando qualcuno vi chiede un oggetto, chi riceve la richiesta scrive cosa serve, descrizione, link, fino a 3 foto, cliente, quantità e consegna. Le richieste nuove sono contate con un pallino rosso su *Progetti*. Chi usa lo slicer la prende in carico e con **▶️ Crea il progetto** la trasforma in bozza (con descrizione, link e foto visibili nel progetto). Per eliminarne una scorrila verso destra e conferma.
 - **Preventivo al cliente** (nel progetto): scegli il prezzo da proporre (lancio, standard, personalizzato o il tuo) e invialo su WhatsApp, per email o con un altro modo. Il progetto viene segnato *📤 Preventivo inviato*.
+- **Avanzamento:** su ogni progetto attivo, direttamente nell'elenco, scegli a che punto è (📥 Ricevuto, ✏️ In progettazione, 👀 Da approvare, 🖨️ In stampa, 🛠️ Rifinitura, 📦 Pronto, ✅ Consegnato). Ogni cambio viene salvato con data e autore, e "Consegnato" sposta il progetto nello Storico. Con 💬 mandi l'aggiornamento al cliente su WhatsApp.
+- **ETA:** data di consegna prevista. L'app mette in fila i progetti per severity e divide le ore di stampa per le *ore di stampa al giorno* (Impostazioni), più un giorno per rifinitura e consegna. Nel progetto puoi scriverla a mano.
+- **Notifiche (ntfy, gratis):** in Impostazioni → *Crea il mio canale notifiche*, installa l'app **ntfy** e iscriviti al canale. Ricevi un banner quando l'altro aggiunge una richiesta, crea un progetto, cambia un avanzamento o carica foto.
+- **Foto per il cliente:** nel progetto carichi render, screenshot o foto del pezzo (ridotte automaticamente).
+- **Pagina cliente** (`cliente.html`): nel progetto tocca *Attiva la pagina* (serve l'email Google del cliente in 👤 Clienti) e manda il link su WhatsApp o per email. Il cliente entra con Google e vede **solo i suoi ordini attivi**: avanzamento, ETA, foto e il tuo messaggio, **mai i costi**. Alla consegna l'accesso si chiude da solo.
 - **Storico:** i progetti completati, con i prezzi. Puoi registrare altre vendite, riaprirli o duplicarli come nuovo progetto.
 - **Magazzino:** le bobine (colore, materiale, marca, peso, prezzo pagato, grammi rimasti; per quelle già iniziate scrivi i grammi che restano) e gli accessori comprati all'ingrosso (costo unitario e pezzi rimasti).
 - **Guadagni:** il bilancio (incassato meno stampante, bobine, accessori ed energia, più il valore di ciò che hai in magazzino), quanto hai ripagato della stampante, il grafico per mese e i dettagli su regali, recuperi e scarti.
@@ -72,6 +77,9 @@ In alto a destra vedi lo stato: *Sincronizzato*, *N da inviare* oppure *Offline*
 **Formula:** Nel progetto inserisci i pezzi da produrre (es. 100) e i dati di un piatto dallo slicer (pezzi, grammi, tempo): l'app calcola grammi e tempo totali in proporzione.
 costo pezzo = (filamento + energia + ammortamento) × (1 + % fallite) + accessori, il tutto ÷ pezzi totali.
 I prezzi suggeriti sono il costo × il ricarico (+ l'eventuale quota di recupero regali), arrotondati ai 10 centesimi.
+
+## Attivare l'accesso Google per i clienti (una volta)
+Console Firebase → **Authentication → Metodo di accesso → Aggiungi nuovo provider → Google** → attiva, scegli l'email di supporto → Salva. Poi pubblica le regole aggiornate di `firestore.rules` (Firestore → Regole → incolla → Pubblica).
 
 ## Aggiornare l'app
 Se modifichi un file, ricaricalo su GitHub. I telefoni prendono la nuova versione alla successiva apertura con internet.

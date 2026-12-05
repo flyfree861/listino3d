@@ -1,12 +1,29 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Solo voi due potete leggere e scrivere.
+    // Voi due: accesso completo a tutto.
     function autorizzato() {
       return request.auth != null
         && request.auth.token.email in ['mazzuoccolo.fabio@gmail.com', 'stefaniapranzo211089@gmail.com'];
     }
-    // Vale per tutte le sezioni dell'app (progetti, vendite, bobine, accessori, impostazioni)
+    // Un cliente (entrato con Google) legge solo i documenti col suo indirizzo email.
+    function cliente(dati) {
+      return request.auth != null
+        && request.auth.token.email != null
+        && dati.clientEmail == request.auth.token.email.lower();
+    }
+
+    // Pagina cliente: stato, ETA, foto e modello dell'ordine (mai costi)
+    match /portal/{id} {
+      allow read: if autorizzato() || cliente(resource.data);
+      allow write: if autorizzato();
+    }
+    match /media/{id} {
+      allow read: if autorizzato() || cliente(resource.data);
+      allow write: if autorizzato();
+    }
+
+    // Tutto il resto (progetti, vendite, bobine, accessori, richieste, clienti, impostazioni…): solo voi
     match /{collezione}/{documento} {
       allow read, write: if autorizzato();
     }

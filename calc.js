@@ -11,7 +11,8 @@ export const DEFAULT_SETTINGS = {
   ricStd: 3.5,       // ricarico prezzo standard
   ricPers: 5,        // ricarico prezzo personalizzato
   sogliaBobina: 100, // avviso scorte: grammi minimi da lasciare in una bobina
-  sogliaAccessori: 5 // avviso scorte: pezzi minimi da lasciare di un accessorio
+  sogliaAccessori: 5, // avviso scorte: pezzi minimi da lasciare di un accessorio
+  oreGiorno: 16      // ore di stampa al giorno (per stimare l'ETA)
 };
 
 export function parseNum(v) {
@@ -340,4 +341,45 @@ export function severity(importanza, days) {
   const score = urg === null ? imp : (imp + urg) / 2;
   const p = score >= 3.5 ? 1 : score >= 2.5 ? 2 : score >= 1.5 ? 3 : 4;
   return { imp, urg, score, p, label: `P${p}`, nome: LIVELLI[p] };
+}
+
+// ---------------------------------------------------------------------------
+// Avanzamento del progetto (visibile anche al cliente) e stima ETA
+// ---------------------------------------------------------------------------
+export const AVANZAMENTO = [
+  { id: 'ricevuto', icon: '📥', nome: 'Ordine ricevuto', cliente: 'Abbiamo ricevuto il tuo ordine' },
+  { id: 'progettazione', icon: '✏️', nome: 'In progettazione', cliente: 'Stiamo preparando il modello 3D' },
+  { id: 'approvazione', icon: '👀', nome: 'Da approvare dal cliente', cliente: 'Aspettiamo la tua approvazione' },
+  { id: 'stampa', icon: '🖨️', nome: 'In stampa', cliente: 'In stampa' },
+  { id: 'finitura', icon: '🛠️', nome: 'Rifinitura', cliente: 'Rifinitura e controllo qualità' },
+  { id: 'pronto', icon: '📦', nome: 'Pronto', cliente: 'Pronto per la consegna' },
+  { id: 'consegnato', icon: '✅', nome: 'Consegnato', cliente: 'Consegnato' }
+];
+export const AV_BY_ID = Object.fromEntries(AVANZAMENTO.map((a, i) => [a.id, { ...a, i }]));
+export const avanzamentoOf = (p) => p.avanzamento || (p.stato === 'completato' ? 'consegnato' : p.stato === 'produzione' ? 'stampa' : 'ricevuto');
+
+// Ore di stampa che restano a un progetto in base all'avanzamento
+export function remainingHours(p) {
+  const ore = num(p.ore);
+  const f = { stampa: 0.5, finitura: 0, pronto: 0, consegnato: 0 }[avanzamentoOf(p)];
+  return ore * (f ?? 1);
+}
+
+// ETA: i progetti in coda (già ordinati per priorità) occupano la stampante uno dopo l'altro.
+// Ogni progetto finisce quando sono passate le sue ore + quelle dei precedenti, più 1 giorno per rifinitura e consegna.
+export function etaQueue(orderedProjects, oreGiorno, today = new Date()) {
+  const perDay = num(oreGiorno) > 0 ? num(oreGiorno) : 16;
+  const base = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const out = {};
+  let cum = 0;
+  for (const p of orderedProjects) {
+    const av = avanzamentoOf(p);
+    if (av === 'consegnato' || p.stato === 'completato') continue;
+    if (av === 'pronto') { out[p.id] = iso(base); continue; }
+    cum += remainingHours(p);
+    const d = new Date(base); d.setDate(d.getDate() + Math.ceil(cum / perDay) + 1);
+    out[p.id] = iso(d);
+  }
+  return out;
 }

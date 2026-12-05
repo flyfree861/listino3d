@@ -2,18 +2,19 @@ import { firebaseConfig, ALLOWED_EMAILS } from './firebase-config.js';
 import {
   DEFAULT_SETTINGS, parseNum, projectCosts, effectiveCosts, priceInfo, spoolUsage, spoolRemaining,
   spoolEurPerGram, giftStatus, allocateRecovery, projectResult, economics, remoteWins,
-  accessoryUnitCost, accessoryUsage, accessoryRemaining, averageSpeed, stockAlerts, severity, IMPORTANZA
+  accessoryUnitCost, accessoryUsage, accessoryRemaining, averageSpeed, stockAlerts, severity, IMPORTANZA,
+  AVANZAMENTO, AV_BY_ID, avanzamentoOf, etaQueue
 } from './calc.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
 import {
   getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import {
-  getFirestore, collection, doc, getDocs, writeBatch, onSnapshot
+  getFirestore, collection, doc, getDocs, writeBatch, onSnapshot, setDoc, deleteDoc, query, where
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 
 const SQLJS_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.17.0/';
-const COLLS = ['products', 'spools', 'sales', 'accessories', 'requests', 'clients'];   // progetti, bobine, vendite, accessori, richieste, clienti
+const COLLS = ['products', 'spools', 'sales', 'accessories', 'requests', 'clients', 'users'];   // progetti, bobine, vendite, accessori, richieste, clienti
 const $ = (id) => document.getElementById(id);
 const eur = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
 const fmt = (n) => (n === null || n === undefined || isNaN(n)) ? '–' : eur.format(n);
@@ -269,7 +270,7 @@ async function committed(msg) {
   await persist();
   if (msg) toast(msg);
   updateStatus();
-  sync();
+  sync().then(refreshPortals);
 }
 
 // ---------------------------------------------------------------------------
@@ -298,7 +299,7 @@ function go(view) {
   if (view === 'history') renderHistory();
   if (view === 'spools') renderSpools();
   if (view === 'money') renderMoney();
-  if (view === 'settings') { fillSettings(true); updateStatus(); }
+  if (view === 'settings') { fillSettings(true); updateStatus(); renderNotifySettings(); }
   show(view);
 }
 
@@ -456,10 +457,22 @@ function projectCard(p, D) {
     }
   }
   const sub = p.stato === 'completato' ? `completato il ${dateIt(p.completatoAt)}` : `costo ${pi ? fmt(res?.costoPezzoBuono ?? pi.costoPezzo) : '–'} /pz`;
+  let avRow = '';
+  if (p.stato !== 'completato') {
+    const eta = etaOf(p, D, D._etaMap || (D._etaMap = etaMapOf(D)));
+    const cl = D.clientsById[p.clienteId];
+    const hasTel = cl && waNumber(cl.telefono).length >= 8;
+    avRow = `<div class="avrow">
+      <select class="avSel" data-av="${esc(p.id)}" aria-label="Avanzamento">${avOptions(avanzamentoOf(p))}</select>
+      ${hasTel ? `<button class="avWa" data-avwa="${esc(p.id)}" aria-label="Invia avanzamento al cliente">💬</button>` : ''}
+    </div>
+    <div class="muted" style="margin-top:4px">🏁 ETA ${eta ? dateLong(eta) : '–'}${p.etaManuale ? ' (a mano)' : ''}${p.portale ? ' · 👁️ pagina cliente attiva' : ''}</div>`;
+  }
   return `<div class="card tap" data-project="${esc(p.id)}">
     <div class="pills">${p.stato !== 'completato' ? severityPill(p) : ''}${statePill(p)}${deliveryPill(p)}${alPill}${p.preventivoInviatoAt && p.stato === 'bozza' ? '<span class="pill bozza">📤 Preventivo inviato</span>' : ''}</div>
     <div class="row-top"><div class="name">${esc(p.nome)}</div><div class="muted">${sub}</div></div>
     <div class="muted">${nf(p.pezzi)} pezzi${clientName(p.clienteId, D) ? ' · 👤 ' + esc(clientName(p.clienteId, D)) : ''}${p.note ? ' · ' + esc(p.note) : ''}</div>
+    ${avRow}
     ${body}</div>`;
 }
 
@@ -606,6 +619,8 @@ function renderProjectPage() {
       ${locked ? '<p class="note">I dati di stampa sono bloccati perché il progetto è già in produzione. Per cambiarli riportalo in bozza.</p>' : ''}
     </div>
 
+    ${p.stato !== 'completato' ? `<div class="card" id="pProgress">${p.isNew ? '<h2>🚚 Avanzamento</h2><p class="note">Salva il progetto per seguirne l\'avanzamento.</p>' : progressCardHtml(p, data())}</div>` : ''}
+
     <div class="card">
       <h2>🧵 Bobine usate</h2>
       <div id="pAllocs"></div>
@@ -633,6 +648,8 @@ function renderProjectPage() {
     <div id="pAlerts"></div>
     <div class="card" id="pResult"></div>
     ${p.regalo ? '' : '<div class="card" id="pQuote"></div>'}
+    <div class="card" id="pMedia"></div>
+    ${p.stato !== 'completato' && !p.isNew ? `<div class="card" id="pPortal">${portalCardHtml(p, data())}</div>` : ''}
 
     ${locked ? `<div class="card">
       <h2>🗑️ Pezzi scartati</h2>
@@ -649,6 +666,7 @@ function renderProjectPage() {
   renderSales();
   if ($('pSev')) $('pSev').innerHTML = severityExplain(cur);
   updateProjectPreview();
+  renderMediaBox();
 }
 
 function renderAccs() {
@@ -726,6 +744,8 @@ function readProjectForm() {
   cur.note = v('pNote').trim();
   if ($('pCliente') && $('pCliente').value !== '__new') cur.clienteId = $('pCliente').value || null;
   if ($('pFascia')) cur.fasciaPreventivo = $('pFascia').value;
+  if ($('pEta')) cur.etaManuale = $('pEta').value || null;
+  if ($('pNotaCliente')) cur.notaCliente = $('pNotaCliente').value.trim();
   cur.dataConsegna = v('pConsegna') || null;
   if ($('pImp')) cur.importanza = Number($('pImp').value);
   if ($('pSev')) $('pSev').innerHTML = severityExplain(cur);
@@ -907,6 +927,12 @@ function validateProject(forProduction) {
 
 function saveCur() {
   const { isNew, ...d } = cur;
+  if (isNew) {
+    d.avanzamento = d.avanzamento || 'ricevuto';
+    d.timeline = d.timeline?.length ? d.timeline : [{ step: d.avanzamento, at: Date.now(), by: currentUser?.email || '' }];
+    cur.avanzamento = d.avanzamento; cur.timeline = d.timeline;
+    notifyOthers('▶️ Nuovo progetto', d.nome || 'senza nome', 'project');
+  }
   put('products', cur.id, d);
   cur.isNew = false;
 }
@@ -942,11 +968,16 @@ async function projectAction(act) {
     cur.recupero = cur.regalo ? [] : allocateRecovery(cur.pezzi, giftStatus(D.projects.filter((x) => x.id !== cur.id)), cur.clienteId);
     cur.recuperoEuro = cur.recupero.reduce((a, r) => a + r.euro, 0);
     Object.assign(cur, { stato: 'produzione', prodottoAt: Date.now(), costi, scarti: cur.scarti || 0 });
+    if ((AV_BY_ID[avanzamentoOf({ ...cur, stato: 'bozza' })]?.i ?? 0) < AV_BY_ID.stampa.i) {
+      cur.avanzamento = 'stampa'; cur.timeline = [...(cur.timeline || []), { step: 'stampa', at: Date.now(), by: currentUser?.email || '' }];
+      notifyOthers(`🖨️ ${cur.nome}`, 'In stampa', 'progress');
+    }
     saveCur(); await committed('In produzione: magazzino aggiornato');
     renderProjectPage(); show('project'); return;
   }
   if (act === 'complete') {
     cur.stato = 'completato'; cur.completatoAt = Date.now();
+    if (avanzamentoOf(cur) !== 'consegnato') { cur.avanzamento = 'consegnato'; cur.timeline = [...(cur.timeline || []), { step: 'consegnato', at: Date.now(), by: currentUser?.email || '' }]; }
     saveCur(); await committed('Spostato nello storico');
     return go('projects');
   }
@@ -1000,6 +1031,15 @@ async function projectAction(act) {
     updateProjectPreview();
     return;
   }
+  if (act === 'progressWa') { if (!cur.isNew) { saveCur(); await committed(); } return sendProgressWa(cur.id); }
+  if (act === 'portalOn' || act === 'portalOff') {
+    if (act === 'portalOff' && !confirm('Chiudere l\'accesso del cliente a questo ordine?')) return;
+    cur.portale = act === 'portalOn';
+    saveCur(); await committed(cur.portale ? 'Pagina cliente attivata' : 'Accesso del cliente chiuso');
+    $('pPortal').innerHTML = portalCardHtml(cur, data());
+    if (!navigator.onLine) toast('Sarà attiva appena torni online');
+    return;
+  }
   if (act === 'newOrder') {
     const qty = Math.floor(parseNum(prompt('Quanti pezzi ti hanno ordinato?', '20')));
     if (!(qty > 0)) return;
@@ -1037,6 +1077,7 @@ async function projectAction(act) {
     if (!cur.isNew) {
       del('products', cur.id);
       for (const v of D.sales.filter((x) => x.projectId === cur.id)) del('sales', v.id);
+      if (fs && navigator.onLine) mediaList(cur.id).then((gs) => Promise.all(gs.map(deleteMediaGroup))).catch(() => {});
     }
     await committed('Eliminato'); return leaveProject();
   }
@@ -1070,10 +1111,30 @@ function bindProjectPage() {
       del('sales', b.dataset.sale); await committed('Vendita eliminata');
       renderSales(); updateProjectPreview(); return;
     }
+    if (b.dataset.mdel) {
+      const g = ($('pMedia')._groups || []).find((x) => x.groupId === b.dataset.mdel);
+      if (!g || !confirm('Eliminare questa foto?')) return;
+      try { await deleteMediaGroup(g); toast('Eliminato'); } catch { toast('Serve internet'); }
+      return renderMediaBox();
+    }
     if (b.dataset.act) projectAction(b.dataset.act);
   });
   const onEdit = async (e) => {
     if (['sPezzi', 'sPrezzo', 'sData'].includes(e.target.id)) return;
+    if (e.target.id === 'mIn') {
+      if (e.type !== 'change') return;
+      const files = [...e.target.files];
+      $('pMedia').querySelector('.note').textContent = 'Caricamento in corso…';
+      try { await uploadMedia(cur, files); } catch (err) { console.error(err); toast('Caricamento non riuscito'); }
+      return renderMediaBox();
+    }
+    if (e.target.id === 'pAv') {
+      if (e.type !== 'change') return;
+      readProjectForm();
+      if (cur.isNew) { cur.avanzamento = e.target.value; return; }
+      saveCur(); await persist();
+      return setAvanzamento(cur.id, e.target.value);
+    }
     if (e.target.id === 'pCliente' && e.type === 'change' && e.target.value === '__new') await resolveClientSelect(e.target);
     readProjectForm();
     if (e.target.id === 'pRegalo') {
@@ -1455,7 +1516,10 @@ function shrinkImage(file) {
 
 function saveReq() {
   const { isNew, ...d } = curReq;
-  if (isNew) { d.creataDa = currentUser?.email || ''; d.creataAt = Date.now(); curReq.creataDa = d.creataDa; curReq.creataAt = d.creataAt; }
+  if (isNew) {
+    d.creataDa = currentUser?.email || ''; d.creataAt = Date.now(); curReq.creataDa = d.creataDa; curReq.creataAt = d.creataAt;
+    notifyOthers('📥 Nuova richiesta', `${d.titolo}${d.quantita ? ` · ${d.quantita} pezzi` : ''}${clientName(d.clienteId, data()) ? ` · per ${clientName(d.clienteId, data())}` : ''}`, 'request');
+  }
   put('requests', curReq.id, d);
   curReq.isNew = false;
 }
@@ -1470,7 +1534,7 @@ async function requestAction(act) {
   }
   if (!r.titolo) return toast('Scrivi cosa serve');
   if (act === 'openProject') { if (r.projectId && getRec('products', r.projectId)) return openProject(r.projectId, 'projects'); return toast('Il progetto non esiste più'); }
-  if (act === 'take') { r.stato = 'lavorazione'; r.presaDa = currentUser?.email || ''; }
+  if (act === 'take') { r.stato = 'lavorazione'; r.presaDa = currentUser?.email || ''; notifyOthers('🛠️ Richiesta presa in carico', r.titolo, 'request'); }
   if (act === 'untake') { r.stato = 'nuova'; r.presaDa = ''; }
   if (act === 'discard') { if (!confirm('Scartare la richiesta? La trovi comunque in fondo all\'elenco.')) return; r.stato = 'scartata'; }
   if (act === 'restore') r.stato = 'nuova';
@@ -1482,6 +1546,7 @@ async function requestAction(act) {
       filamenti: [], accessori: [], regalo: false, recuperoPezzi: 0, scarti: 0
     });
     r.stato = 'progetto'; r.projectId = pid; r.presaDa = r.presaDa || currentUser?.email || '';
+    notifyOthers('▶️ Nuovo progetto', r.titolo, 'project');
     saveReq(); await committed('Progetto creato: ora inserisci i dati dello slicer');
     return openProject(pid, 'projects');
   }
@@ -1613,6 +1678,256 @@ async function clientAction(act) {
 }
 
 // ---------------------------------------------------------------------------
+// Avanzamento, ETA, notifiche (ntfy), foto per il cliente, pagina cliente
+// ---------------------------------------------------------------------------
+const APP_URL = new URL('./', location.href).href;
+const PORTAL_URL = new URL('./cliente.html', location.href).href;
+const isoToday = () => today();
+const dateLong = (iso) => iso ? new Date(iso + 'T00:00').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'long' }) : '–';
+
+// ETA di tutti i progetti attivi, nell'ordine di lavoro (severity)
+function etaMapOf(D) {
+  const active = D.projects.filter((p) => p.stato !== 'completato').sort(bySeverity);
+  return etaQueue(active, D.s.oreGiorno);
+}
+const etaOf = (p, D, map) => p.etaManuale || (map || etaMapOf(D))[p.id] || null;
+
+function avOptions(cur) {
+  return AVANZAMENTO.map((a) => `<option value="${a.id}" ${a.id === cur ? 'selected' : ''}>${a.icon} ${a.nome}</option>`).join('');
+}
+
+// Cambia l'avanzamento di un progetto (dall'elenco o dalla pagina)
+async function setAvanzamento(id, step) {
+  const p = getRec('products', id); if (!p) return;
+  const prev = avanzamentoOf(normProject(p));
+  if (prev === step) return;
+  if (step === 'consegnato') {
+    if (!confirm(`Segnare "${p.nome}" come consegnato? Il progetto passa nello Storico${p.portale ? ' e la pagina del cliente viene chiusa' : ''}.`)) { refreshAll(); return; }
+    p.stato = 'completato'; p.completatoAt = Date.now();
+  }
+  p.avanzamento = step;
+  p.timeline = [...(p.timeline || []), { step, at: Date.now(), by: currentUser?.email || '' }];
+  put('products', id, p);
+  await committed(`${AV_BY_ID[step].icon} ${AV_BY_ID[step].nome}`);
+  notifyOthers(`${AV_BY_ID[step].icon} ${p.nome}`, `${AV_BY_ID[step].nome}${p.stato === 'bozza' && step === 'stampa' ? ' (ricordati di metterlo in produzione)' : ''}`, 'progress');
+  if (step === 'stampa' && p.stato === 'bozza') toast('Ricordati di toccare "Metti in produzione" per scalare il magazzino');
+  if (currentView === 'project' && cur?.id === id) { cur = normProject({ ...p, isNew: false }); renderProjectPage(); }
+  else refreshAll();
+}
+
+// Messaggio WhatsApp di aggiornamento per il cliente
+function progressText(p, D) {
+  const cl = D.clientsById[p.clienteId];
+  const av = AV_BY_ID[avanzamentoOf(p)];
+  const eta = etaOf(p, D);
+  return [
+    `Ciao ${cl?.nome || ''}, aggiornamento sul tuo ordine "${p.nome}":`,
+    `${av.icon} ${av.cliente}`,
+    eta && av.id !== 'consegnato' ? `Consegna prevista: ${dateLong(eta)}` : null,
+    p.portale ? `\nPuoi seguirlo qui (accedi con Google): ${PORTAL_URL}` : null
+  ].filter(Boolean).join('\n');
+}
+function sendProgressWa(id) {
+  const D = data();
+  const p = normProject(getRec('products', id) || {});
+  const cl = D.clientsById[p.clienteId];
+  if (!cl || waNumber(cl.telefono).length < 8) return toast('Il cliente non ha un numero di telefono');
+  window.open(`https://wa.me/${waNumber(cl.telefono)}?text=${encodeURIComponent(progressText(p, D))}`, '_blank');
+}
+
+// --- Notifiche push con ntfy (gratis): ogni persona ha il suo canale, le notifiche vanno agli altri
+const userKey = (email) => String(email || '').toLowerCase().replace(/[^a-z0-9]/g, '_');
+const myUser = () => getRec('users', userKey(currentUser?.email)) || null;
+async function ntfySend(topic, title, message, tag) {
+  if (!topic || !navigator.onLine) return false;
+  try {
+    const r = await fetch('https://ntfy.sh/', {
+      method: 'POST',
+      body: JSON.stringify({ topic, title, message, tags: [tag || 'printer'], priority: 4, click: APP_URL })
+    });
+    return r.ok;
+  } catch (e) { console.warn('ntfy', e); return false; }
+}
+function notifyOthers(title, message, kind) {
+  const me = String(currentUser?.email || '').toLowerCase();
+  const tag = { request: 'inbox_tray', progress: 'printer', project: 'clipboard' }[kind] || 'bell';
+  const who1 = who(me);
+  for (const u of list('users')) {
+    if (!u.ntfyTopic || u.attivo === false || String(u.email).toLowerCase() === me) continue;
+    ntfySend(u.ntfyTopic, title, `${message}\n— ${who1}`, tag);
+  }
+}
+
+function renderNotifySettings() {
+  const box = $('notifyBox'); if (!box || !currentUser) return;
+  const u = myUser();
+  const topic = u?.ntfyTopic || '';
+  box.innerHTML = `
+    <h2>🔔 Notifiche su questo telefono</h2>
+    <p class="note">Ricevi un banner quando l'altro aggiunge una richiesta, crea un progetto o ne cambia l'avanzamento. Usa l'app gratuita <b>ntfy</b> (Android e iPhone).</p>
+    ${topic ? `
+      <div class="line">Il tuo canale: <b style="user-select:all">${esc(topic)}</b></div>
+      <ol class="note" style="padding-left:18px">
+        <li>Installa <b>ntfy</b> dal Play Store o dall'App Store.</li>
+        <li>Nell'app tocca <b>+</b>, scrivi il canale qui sopra (server: ntfy.sh) e iscriviti.</li>
+        <li>Tocca "Prova notifica" qui sotto: deve arrivarti un banner.</li>
+      </ol>
+      <label class="check"><input type="checkbox" id="nAttivo" ${u.attivo === false ? '' : 'checked'}> Ricevi notifiche</label>
+      <div class="row2"><button class="btn ghost small" data-nact="copy">Copia canale</button><button class="btn ghost small" data-nact="test">Prova notifica</button></div>`
+    : '<button class="btn" data-nact="create">Crea il mio canale notifiche</button>'}
+  `;
+}
+async function notifyAction(act) {
+  const u = myUser() || { email: currentUser.email };
+  if (act === 'create') {
+    const rnd = Array.from(crypto.getRandomValues(new Uint8Array(9)), (b) => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
+    put('users', userKey(currentUser.email), { ...u, email: currentUser.email.toLowerCase(), ntfyTopic: `listino3d-${rnd}`, attivo: true });
+    await committed('Canale creato'); return renderNotifySettings();
+  }
+  if (act === 'copy') { try { await navigator.clipboard.writeText(u.ntfyTopic); toast('Canale copiato'); } catch { prompt('Copia il canale', u.ntfyTopic); } return; }
+  if (act === 'test') { const ok = await ntfySend(u.ntfyTopic, '🔔 Listino 3D', 'Le notifiche funzionano!', 'tada'); toast(ok ? 'Notifica inviata: controlla il telefono' : 'Invio non riuscito: sei online?'); return; }
+  if (act === 'toggle') { put('users', userKey(currentUser.email), { ...u, attivo: $('nAttivo').checked }); await committed($('nAttivo').checked ? 'Notifiche attive' : 'Notifiche in pausa'); }
+}
+
+// --- Foto del progetto per il cliente: salvate in Firestore (collezione "media"), solo online
+const CHUNK = 700000;
+async function mediaList(projectId) {
+  const snap = await getDocs(query(collection(fs, 'media'), where('projectId', '==', projectId)));
+  const groups = {};
+  for (const d of snap.docs) {
+    const m = d.data();
+    const g = groups[m.groupId] = groups[m.groupId] || { groupId: m.groupId, kind: m.kind, name: m.name, mime: m.mime, parts: m.parts, createdAt: m.createdAt, docs: [] };
+    g.docs.push({ id: d.id, part: m.part, data: m.data });
+  }
+  return Object.values(groups).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+}
+function portalEmailOf(p, D) {
+  const cl = D.clientsById[p.clienteId];
+  return p.portale && cl && validEmail(cl.email) ? cl.email.trim().toLowerCase() : '';
+}
+async function uploadMedia(p, files) {
+  if (!navigator.onLine) return toast('Serve internet per caricare le foto');
+  const D = data();
+  const clientEmail = portalEmailOf(p, D);
+  for (const f of files) {
+    if (!f.type.startsWith('image/')) { toast(`${f.name}: puoi caricare solo foto`); continue; }
+    const dataUrl = await shrinkImage(f);
+    const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+    const parts = Math.ceil(b64.length / CHUNK) || 1;
+    const groupId = uuid(), createdAt = Date.now();
+    const batch = writeBatch(fs);
+    for (let i = 0; i < parts; i++) {
+      batch.set(doc(fs, 'media', `${groupId}_${i}`), {
+        projectId: p.id, clientEmail, kind: 'img', name: f.name, mime: 'image/jpeg',
+        groupId, part: i, parts, data: b64.slice(i * CHUNK, (i + 1) * CHUNK), createdAt
+      });
+    }
+    await batch.commit();
+  }
+  toast('Caricato');
+  notifyOthers(`🖼️ ${p.nome}`, 'Aggiunte nuove foto', 'project');
+}
+async function deleteMediaGroup(g) {
+  const batch = writeBatch(fs);
+  for (const d of g.docs) batch.delete(doc(fs, 'media', d.id));
+  await batch.commit();
+}
+async function setMediaClientEmail(projectId, email) {
+  const snap = await getDocs(query(collection(fs, 'media'), where('projectId', '==', projectId)));
+  const docs = snap.docs.filter((d) => (d.data().clientEmail || '') !== email);
+  for (let i = 0; i < docs.length; i += 400) {
+    const b = writeBatch(fs);
+    for (const d of docs.slice(i, i + 400)) b.update(d.ref, { clientEmail: email });
+    await b.commit();
+  }
+}
+
+async function renderMediaBox() {
+  const box = $('pMedia'); if (!box) return;
+  const title = '<h2>📸 Foto per il cliente</h2>';
+  if (!cur || cur.isNew) { box.innerHTML = title + '<p class="note">Salva il progetto per poter caricare le foto.</p>'; return; }
+  const id = cur.id;
+  box.innerHTML = title + '<p class="note">Caricamento…</p>';
+  let groups = [];
+  try { groups = navigator.onLine ? await mediaList(id) : null; } catch (e) { console.error(e); }
+  if (!cur || cur.id !== id) return;
+  const imgs = (groups || []).filter((g) => g.kind === 'img');
+  box.innerHTML = title + (groups === null ? '<p class="note">Serve internet per vedere e caricare le foto.</p>' : `
+    <div style="display:flex;flex-wrap:wrap;gap:8px">${imgs.map((g) => `<div style="position:relative"><a href="data:${g.mime};base64,${g.docs[0].data}" target="_blank"><img src="data:${g.mime};base64,${g.docs[0].data}" style="width:96px;height:96px;object-fit:cover;border-radius:10px;border:1px solid var(--border)"></a>
+      <button data-mdel="${esc(g.groupId)}" aria-label="Elimina foto" style="position:absolute;top:-6px;right:-6px;padding:2px 8px;border-radius:999px;background:var(--bad);color:#fff;font-size:13px">✕</button></div>`).join('')}</div>
+    <label class="btn ghost small" style="display:inline-block;margin-top:10px">+ Aggiungi foto<input id="mIn" type="file" accept="image/*" multiple hidden></label>
+    <p class="note">Render o screenshot del modello da più angolazioni (da Bambu Studio o dal telefono), oppure foto del pezzo stampato. ${cur.portale ? 'Il cliente le vede nella sua pagina.' : 'Se attivi la pagina cliente le vedrà anche lui.'}</p>`);
+  box._groups = imgs;
+}
+
+// --- Pagina cliente: un documento "portal" per progetto, senza costi
+async function refreshPortals() {
+  if (!fs || !currentUser || !navigator.onLine) return;
+  try {
+    const D = data();
+    const map = etaMapOf(D);
+    const active = new Map(D.projects.filter((p) => p.portale && p.stato !== 'completato' && portalEmailOf(p, D)).map((p) => [p.id, p]));
+    const snap = await getDocs(collection(fs, 'portal'));
+    const existing = new Map(snap.docs.map((d) => [d.id, d.data()]));
+    for (const [id, p] of active) {
+      const email = portalEmailOf(p, D);
+      const docData = {
+        clientEmail: email, nome: p.nome, pezzi: Number(p.pezzi) || null, avanzamento: avanzamentoOf(p),
+        timeline: (p.timeline || []).map((t) => ({ step: t.step, at: t.at })), eta: etaOf(p, D, map),
+        note: p.notaCliente || '', aggiornato: Math.max(...(p.timeline || []).map((t) => t.at), p._updatedAt || 0)
+      };
+      const old = existing.get(id);
+      const stable = (o) => JSON.stringify(Object.keys(o).sort().map((k) => [k, k === 'aggiornato' ? 0 : o[k]]));
+      const same = old && stable(old) === stable(docData);
+      if (!same) await setDoc(doc(fs, 'portal', id), docData);
+      if (!old || old.clientEmail !== email) await setMediaClientEmail(id, email);
+    }
+    // accessi da chiudere: progetto finito, eliminato, senza cliente/email o pagina disattivata
+    for (const id of existing.keys()) {
+      if (active.has(id)) continue;
+      await deleteDoc(doc(fs, 'portal', id));
+      await setMediaClientEmail(id, '');
+    }
+  } catch (e) { console.warn('portal', e); }
+}
+
+function portalCardHtml(p, D) {
+  const cl = D.clientsById[p.clienteId];
+  const hasMail = cl && validEmail(cl.email);
+  if (!cl) return '<h2>👁️ Pagina cliente</h2><p class="note">Scegli un cliente per creargli una pagina dove segue l\'avanzamento (senza vedere costi né altri progetti).</p>';
+  if (!hasMail) return `<h2>👁️ Pagina cliente</h2><p class="note">Per attivarla serve l'email Google di ${esc(cl.nome)}: aggiungila in 👤 Clienti. Il cliente entra con quell'account Google.</p>`;
+  if (!p.portale) return `<h2>👁️ Pagina cliente</h2><p class="note">${esc(cl.nome)} potrà vedere solo questo ordine: avanzamento, ETA e foto. Niente costi. La pagina si chiude da sola quando il progetto è consegnato.</p>
+    <button class="btn" data-act="portalOn">Attiva la pagina per ${esc(cl.nome)}</button>`;
+  const hasTel = waNumber(cl.telefono).length >= 8;
+  const msg = `Ciao ${cl.nome}, puoi seguire il tuo ordine "${p.nome}" qui: ${PORTAL_URL}\nAccedi con il tuo account Google (${cl.email.trim()}).`;
+  return `<h2>👁️ Pagina cliente attiva</h2>
+    <div class="line">Accesso per <b>${esc(cl.email.trim())}</b> (account Google). Si chiude da sola alla consegna.</div>
+    <label for="pNotaCliente">Messaggio per il cliente (lo vede nella sua pagina)</label>
+    <input id="pNotaCliente" value="${esc(p.notaCliente || '')}" placeholder="es. Ti mando le foto appena finito">
+    ${hasTel ? `<a class="btn small" style="display:inline-block;text-decoration:none" href="https://wa.me/${waNumber(cl.telefono)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">💬 Manda il link su WhatsApp</a>` : ''}
+    <a class="btn ghost small" style="display:inline-block;text-decoration:none" href="mailto:${esc(cl.email.trim())}?subject=${encodeURIComponent('Il tuo ordine – ' + p.nome)}&body=${encodeURIComponent(msg)}">✉️ Manda il link per email</a>
+    <button class="btn danger small" data-act="portalOff">Chiudi l'accesso</button>`;
+}
+
+function progressCardHtml(p, D) {
+  const av = avanzamentoOf(p);
+  const map = etaMapOf(D);
+  const auto = map[p.id];
+  const cl = D.clientsById[p.clienteId];
+  const hasTel = cl && waNumber(cl.telefono).length >= 8;
+  const tl = (p.timeline || []).slice().reverse();
+  return `<h2>🚚 Avanzamento</h2>
+    <select id="pAv">${avOptions(av)}</select>
+    <div class="row2">
+      <div><label>ETA calcolata</label><div class="line" style="margin-top:4px"><b>${auto ? dateLong(auto) : '–'}</b></div></div>
+      <div><label for="pEta">ETA a mano (facoltativa)</label><input id="pEta" type="date" value="${esc(p.etaManuale || '')}"></div>
+    </div>
+    <p class="note">L'ETA calcolata mette in fila i progetti per severity e conta ${nf(D.s.oreGiorno)} ore di stampa al giorno (le cambi in Impostazioni), più un giorno per rifinitura e consegna. Se scrivi una data a mano, vale quella.</p>
+    ${hasTel ? `<button class="btn ghost small" data-act="progressWa">💬 Invia l'avanzamento a ${esc(cl.nome)}</button>` : ''}
+    ${tl.length ? `<table class="tbl" style="margin-top:10px">${tl.map((t) => `<tr><td>${AV_BY_ID[t.step]?.icon || ''} ${esc(AV_BY_ID[t.step]?.nome || t.step)}${t.by ? ` <span class="muted">· ${esc(who(t.by))}</span>` : ''}</td><td>${new Date(t.at).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td></tr>`).join('')}</table>` : ''}`;
+}
+
+// ---------------------------------------------------------------------------
 // Guadagni
 // ---------------------------------------------------------------------------
 function chartSvg(mesi) {
@@ -1720,7 +2035,7 @@ function renderMoney() {
 const SETTING_FIELDS = {
   energia: 'sEnergia', consumo: 'sConsumo', bobina: 'sBobina', fallite: 'sFallite', stampante: 'sStampante',
   oreAmm: 'sOreAmm', ricLancio: 'sRicLancio', ricStd: 'sRicStd', ricPers: 'sRicPers',
-  sogliaBobina: 'sSogliaBobina', sogliaAccessori: 'sSogliaAcc'
+  sogliaBobina: 'sSogliaBobina', sogliaAccessori: 'sSogliaAcc', oreGiorno: 'sOreGiorno'
 };
 function fillSettings(force) {
   const active = document.activeElement;
@@ -1751,7 +2066,12 @@ async function saveSettings() {
 // ---------------------------------------------------------------------------
 function bindEvents() {
   bindSwipeDelete();
+  $('projectsList').addEventListener('change', (e) => {
+    const sel = e.target.closest('.avSel'); if (sel) setAvanzamento(sel.dataset.av, sel.value);
+  });
   $('projectsList').addEventListener('click', (e) => {
+    if (e.target.closest('.avSel')) return;
+    const w = e.target.closest('[data-avwa]'); if (w) return sendProgressWa(w.dataset.avwa);
     if (swipeJustHappened) { swipeJustHappened = false; return; }
     const q = e.target.closest('[data-request]'); if (q) return openRequest(q.dataset.request);
     const cl = e.target.closest('[data-client]'); if (cl) return openClient(cl.dataset.client);
@@ -1780,6 +2100,8 @@ function bindEvents() {
   document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => go(b.dataset.view)));
   bindProjectPage();
   $('saveSettingsBtn').addEventListener('click', saveSettings);
+  $('notifyBox').addEventListener('click', (e) => { const b = e.target.closest('[data-nact]'); if (b) notifyAction(b.dataset.nact); });
+  $('notifyBox').addEventListener('change', (e) => { if (e.target.id === 'nAttivo') notifyAction('toggle'); });
   $('syncBtn').addEventListener('click', sync);
   $('forceSyncBtn').addEventListener('click', sync);
   $('logoutBtn').addEventListener('click', async () => {

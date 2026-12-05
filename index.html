@@ -129,6 +129,9 @@
   .badge { display:inline-block; min-width:20px; padding:1px 6px; border-radius:999px; background:var(--bad); color:#fff; font-size:12px; font-style:normal; }
   nav button { position:relative; }
   .nbadge { position:absolute; top:4px; left:calc(50% + 6px); min-width:18px; padding:1px 5px; border-radius:999px; background:var(--bad); color:#fff; font-size:11px; font-style:normal; line-height:16px; }
+  .avrow { display:flex; gap:8px; align-items:center; margin-top:10px; }
+  .avrow select { flex:1; font-size:15px; padding:9px 10px; }
+  .avWa { background:var(--ok-soft); color:var(--ok); padding:8px 12px; font-size:18px; }
   .seg { display:flex; background:var(--card); border:1px solid var(--border); border-radius:12px; padding:4px; margin-bottom:12px; gap:4px; }
   .seg button { flex:1; background:none; color:var(--muted); padding:10px; font-size:15px; border-radius:9px; }
   .seg button.active { background:var(--accent-soft); color:var(--accent); }
@@ -210,6 +213,12 @@
       </div>
       <label for="sRicPers">Personalizzato</label><input id="sRicPers" inputmode="decimal">
       <p class="note">I prezzi suggeriti sono arrotondati ai 10 centesimi. Le modifiche valgono per entrambi i telefoni e non cambiano i costi dei progetti già messi in produzione.</p>
+    </div>
+    <div class="card" id="notifyBox"></div>
+    <div class="card">
+      <h2>🚚 Tempi di consegna</h2>
+      <label for="sOreGiorno">Ore di stampa al giorno</label><input id="sOreGiorno" inputmode="decimal">
+      <p class="note">Serve a calcolare l'ETA di ogni progetto: l'app mette in fila i progetti per severity e divide le ore di stampa per queste ore al giorno.</p>
     </div>
     <div class="card">
       <h2>⚠️ Avvisi scorte</h2>

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f6feb">
+<meta name="robots" content="noindex">
+<title>Il tuo ordine</title>
+<link rel="icon" href="icons/icon-192.png">
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --text:#1c1f24; --muted:#6b7280; --accent:#1f6feb; --accent-soft:#e8f0fe; --ok:#1a7f37; --ok-soft:#e6f4ea; --border:#e3e6ea; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1115; --card:#1a1d23; --text:#e8eaed; --muted:#9aa0a6; --accent:#5b9bff; --accent-soft:#1d2a40; --ok:#4cc26b; --ok-soft:#173222; --border:#2b3038; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  header { padding:calc(14px + env(safe-area-inset-top)) 16px 12px; display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border); }
+  header h1 { font-size:19px; margin:0; flex:1; }
+  main { max-width:600px; margin:0 auto; padding:14px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:16px; margin-bottom:12px; }
+  .muted, .note { color:var(--muted); font-size:13px; line-height:1.5; }
+  h2 { margin:0 0 4px; font-size:20px; }
+  .status { display:flex; align-items:center; gap:12px; background:var(--accent-soft); border-radius:12px; padding:14px; margin:12px 0; }
+  .status .ic { font-size:32px; } .status b { font-size:18px; }
+  .eta { background:var(--ok-soft); border-radius:12px; padding:12px 14px; margin:10px 0; }
+  .eta small { display:block; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  .eta b { font-size:19px; color:var(--ok); }
+  .steps { list-style:none; padding:0; margin:14px 0 0; }
+  .steps li { display:flex; gap:10px; align-items:flex-start; padding:6px 0; color:var(--muted); font-size:15px; }
+  .steps li .dot { width:22px; height:22px; border-radius:50%; border:2px solid var(--border); flex:none; display:grid; place-items:center; font-size:12px; }
+  .steps li.done { color:var(--text); } .steps li.done .dot { background:var(--ok); border-color:var(--ok); color:#fff; }
+  .steps li.now { color:var(--text); font-weight:600; } .steps li.now .dot { border-color:var(--accent); background:var(--accent); color:#fff; }
+  .steps li small { display:block; font-weight:400; color:var(--muted); font-size:12px; }
+  .gallery { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  .gallery img { width:120px; height:120px; object-fit:cover; border-radius:10px; border:1px solid var(--border); }
+  button, .btn { font:inherit; font-size:16px; font-weight:600; border:0; border-radius:12px; padding:13px 16px; cursor:pointer; background:var(--accent); color:#fff; }
+  .btn.ghost { background:transparent; color:var(--accent); border:1px solid var(--border); }
+  .small { font-size:14px; padding:9px 13px; }
+  .empty { text-align:center; padding:30px 10px; }
+  .msg { background:var(--bg); border-left:3px solid var(--accent); padding:10px 12px; border-radius:8px; margin-top:10px; }
+  .hidden { display:none !important; }
+  .err { color:#c62828; font-size:14px; margin-top:10px; }
+</style>
+</head>
+<body>
+<header><h1>📦 Il tuo ordine</h1><button id="logout" class="btn ghost small hidden">Esci</button></header>
+<main id="main"><div class="card empty">Caricamento…</div></main>
+<script type="module" src="cliente.js"></script>
+</body>
+</html>
