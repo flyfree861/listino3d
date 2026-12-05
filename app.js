@@ -1708,11 +1708,21 @@ async function setAvanzamento(id, step) {
     if (!confirm(`Segnare "${p.nome}" come consegnato? Il progetto passa nello Storico${p.portale ? ' e la pagina del cliente viene chiusa' : ''}.`)) { refreshAll(); return; }
     p.stato = 'completato'; p.completatoAt = Date.now();
   }
+  let nota = '';
+  if (step === 'darifare') {
+    const m = prompt(`Cosa non va in "${p.nome}"? (facoltativo, il cliente non lo vede)`, '');
+    if (m === null) { refreshAll(); if (currentView === 'project') renderProjectPage(); return; }
+    nota = m.trim();
+    if (p.stato !== 'bozza') {
+      const n = Math.floor(parseNum(prompt('Quanti pezzi sono da buttare? Li aggiungo agli scarti (lascia vuoto per nessuno)', '') || ''));
+      if (n > 0) { p.scarti = Math.min(Number(p.pezzi) || n, (Number(p.scarti) || 0) + n); nota += `${nota ? ' · ' : ''}${n} pezzi scartati`; }
+    }
+  }
   p.avanzamento = step;
-  p.timeline = [...(p.timeline || []), { step, at: Date.now(), by: currentUser?.email || '' }];
+  p.timeline = [...(p.timeline || []), { step, at: Date.now(), by: currentUser?.email || '', ...(nota ? { nota } : {}) }];
   put('products', id, p);
   await committed(`${AV_BY_ID[step].icon} ${AV_BY_ID[step].nome}`);
-  notifyOthers(`${AV_BY_ID[step].icon} ${p.nome}`, `${AV_BY_ID[step].nome}${p.stato === 'bozza' && step === 'stampa' ? ' (ricordati di metterlo in produzione)' : ''}`, 'progress');
+  notifyOthers(`${AV_BY_ID[step].icon} ${p.nome}`, `${AV_BY_ID[step].nome}${nota ? ': ' + nota : ''}${p.stato === 'bozza' && step === 'stampa' ? ' (ricordati di metterlo in produzione)' : ''}`, 'progress');
   if (step === 'stampa' && p.stato === 'bozza') toast('Ricordati di toccare "Metti in produzione" per scalare il magazzino');
   if (currentView === 'project' && cur?.id === id) { cur = normProject({ ...p, isNew: false }); renderProjectPage(); }
   else refreshAll();
@@ -1930,7 +1940,7 @@ function progressCardHtml(p, D) {
     </div>
     <p class="note">L'ETA calcolata mette in fila i progetti per severity e conta ${nf(D.s.oreGiorno)} ore di stampa al giorno (le cambi in Impostazioni), più un giorno per rifinitura e consegna. Se scrivi una data a mano, vale quella.</p>
     ${hasTel ? `<button class="btn ghost small" data-act="progressWa">💬 Invia l'avanzamento a ${esc(cl.nome)}</button>` : ''}
-    ${tl.length ? `<table class="tbl" style="margin-top:10px">${tl.map((t) => `<tr><td>${AV_BY_ID[t.step]?.icon || ''} ${esc(AV_BY_ID[t.step]?.nome || t.step)}${t.by ? ` <span class="muted">· ${esc(who(t.by))}</span>` : ''}</td><td>${new Date(t.at).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td></tr>`).join('')}</table>` : ''}`;
+    ${tl.length ? `<table class="tbl" style="margin-top:10px">${tl.map((t) => `<tr><td>${AV_BY_ID[t.step]?.icon || ''} ${esc(AV_BY_ID[t.step]?.nome || t.step)}${t.by ? ` <span class="muted">· ${esc(who(t.by))}</span>` : ''}${t.nota ? `<br><span class="muted">${esc(t.nota)}</span>` : ''}</td><td>${new Date(t.at).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td></tr>`).join('')}</table>` : ''}`;
 }
 
 // ---------------------------------------------------------------------------

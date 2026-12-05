@@ -351,6 +351,7 @@ export const AVANZAMENTO = [
   { id: 'progettazione', icon: '✏️', nome: 'In progettazione', cliente: 'Stiamo preparando il modello 3D' },
   { id: 'approvazione', icon: '👀', nome: 'Da approvare dal cliente', cliente: 'Aspettiamo la tua approvazione' },
   { id: 'stampa', icon: '🖨️', nome: 'In stampa', cliente: 'In stampa' },
+  { id: 'darifare', icon: '🔁', nome: 'Da rifare', cliente: 'Stiamo ristampando alcuni pezzi per garantirti la qualità', speciale: true },
   { id: 'finitura', icon: '🛠️', nome: 'Rifinitura', cliente: 'Rifinitura e controllo qualità' },
   { id: 'pronto', icon: '📦', nome: 'Pronto', cliente: 'Pronto per la consegna' },
   { id: 'consegnato', icon: '✅', nome: 'Consegnato', cliente: 'Consegnato' }
@@ -361,7 +362,7 @@ export const avanzamentoOf = (p) => p.avanzamento || (p.stato === 'completato' ?
 // Ore di stampa che restano a un progetto in base all'avanzamento
 export function remainingHours(p) {
   const ore = num(p.ore);
-  const f = { stampa: 0.5, finitura: 0, pronto: 0, consegnato: 0 }[avanzamentoOf(p)];
+  const f = { stampa: 0.5, darifare: 0.5, finitura: 0, pronto: 0, consegnato: 0 }[avanzamentoOf(p)];
   return ore * (f ?? 1);
 }
 

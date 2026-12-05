@@ -56,7 +56,8 @@ function orderCard(id, o) {
   const cur = AV_BY_ID[o.avanzamento] || AV_BY_ID.ricevuto;
   const reached = {};
   for (const t of o.timeline || []) reached[t.step] = t.at;
-  const steps = AVANZAMENTO.filter((a) => a.id !== 'approvazione' || reached.approvazione || o.avanzamento === 'approvazione');
+  // "Da approvare" e "Da rifare" si vedono solo se il progetto ci è passato
+  const steps = AVANZAMENTO.filter((a) => !['approvazione', 'darifare'].includes(a.id) || reached[a.id] || o.avanzamento === a.id);
   return `<div class="card" id="o-${esc(id)}">
     <h2>${esc(o.nome)}</h2>
     <div class="muted">${o.pezzi ? `${o.pezzi} pezzi` : ''}</div>
