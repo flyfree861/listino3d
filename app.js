@@ -14,7 +14,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 
 // Versione dell'app: quando su GitHub ce n'è una nuova (version.json) compare l'avviso "Aggiorna"
-const APP_VERSION = 'listino3d-v21';
+const APP_VERSION = 'listino3d-v22';
 const SQLJS_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.17.0/';
 const COLLS = ['products', 'spools', 'sales', 'accessories', 'requests', 'clients', 'users'];   // progetti, bobine, vendite, accessori, richieste, clienti
 const $ = (id) => document.getElementById(id);
@@ -237,6 +237,8 @@ async function sync() {
     const snaps = await Promise.all([...COLLS, 'settings'].map((c) => getDocs(collection(fs, c))));
     COLLS.forEach((c, i) => applyRemote(c, snaps[i].docs));
     applyRemoteSettings(snaps[COLLS.length].docs, true);
+    const fixed = repairMissingCosts();
+    if (fixed) console.info(`Calcolati i costi mancanti di ${fixed} progetti`);
     // 2) invio le modifiche locali rimaste
     await pushDirty();
     db.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('lastSync', ?)", [String(Date.now())]);
@@ -1701,6 +1703,32 @@ function avOptions(cur) {
   return AVANZAMENTO.map((a) => `<option value="${a.id}" ${a.id === cur ? 'selected' : ''}>${a.icon} ${a.nome}</option>`).join('');
 }
 
+// Calcola e blocca i costi di un progetto come fa "Metti in produzione"; false se mancano i dati
+function freezeCosts(p, at) {
+  const D = data();
+  const np = normProject(p);
+  const costi = np.ore > 0 ? projectCosts(np, D.s, D.spoolsById, D.accById) : null;
+  if (!costi) return false;
+  p.costi = costi;
+  p.prodottoAt = p.prodottoAt || at || Date.now();
+  if (!p.regalo && !p.recupero) {
+    p.recupero = allocateRecovery(np.pezzi, giftStatus(D.projects.filter((x) => x.id !== p.id)), np.clienteId);
+    p.recuperoEuro = p.recupero.reduce((a, r) => a + r.euro, 0);
+  }
+  return true;
+}
+
+// Ripara i progetti già prodotti o completati senza costi (es. segnati "Consegnato" mentre erano bozze)
+function repairMissingCosts() {
+  let n = 0;
+  for (const p of list('products')) {
+    if ((p.stato === 'produzione' || p.stato === 'completato') && !p.costi) {
+      if (freezeCosts(p, p.completatoAt || p._updatedAt)) { put('products', p.id, p); n++; }
+    }
+  }
+  return n;
+}
+
 // Cambia l'avanzamento di un progetto (dall'elenco o dalla pagina)
 async function setAvanzamento(id, step) {
   const p = getRec('products', id); if (!p) return;
@@ -1708,6 +1736,11 @@ async function setAvanzamento(id, step) {
   if (prev === step) return;
   if (step === 'consegnato') {
     if (!confirm(`Segnare "${p.nome}" come consegnato? Il progetto passa nello Storico${p.portale ? ' e la pagina del cliente viene chiusa' : ''}.`)) { refreshAll(); return; }
+    // Se era ancora una bozza, i costi non erano mai stati calcolati: li calcolo adesso,
+    // altrimenti il progetto non entrerebbe nei Guadagni (e nemmeno il materiale nel magazzino)
+    if (!p.costi) {
+      if (!freezeCosts(p) && !confirm(`"${p.nome}" non ha i dati dello slicer (pezzi, grammi, tempo): i costi resteranno a zero nei Guadagni. Continuare?`)) { refreshAll(); return; }
+    }
     p.stato = 'completato'; p.completatoAt = Date.now();
   }
   let nota = '';
