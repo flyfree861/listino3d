@@ -1,7 +1,7 @@
 // Service worker: rende l'app installabile e utilizzabile anche senza internet.
-const CACHE = 'listino3d-v22';   // stesso valore di APP_VERSION in app.js e di version.json
+const CACHE = 'listino3d-v23';   // stesso valore di APP_VERSION in app.js e di version.json
 const SHELL = [
-  './', './index.html', './app.js', './calc.js', './firebase-config.js', './manifest.webmanifest',
+  './', './index.html', './app.js', './calc.js', './viewer.js', './cliente.html', './cliente.js', './firebase-config.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'
 ];
 const CDN_HOSTS = ['cdnjs.cloudflare.com', 'www.gstatic.com'];

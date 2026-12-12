@@ -1,4 +1,5 @@
 // Pagina del cliente: vede solo i suoi ordini attivi (avanzamento, ETA, foto), mai i costi.
+import { log } from './viewer.js';
 import { firebaseConfig, ALLOWED_EMAILS } from './firebase-config.js';
 import { AVANZAMENTO, AV_BY_ID } from './calc.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
@@ -88,8 +89,8 @@ async function fillMedia(container, id, email, owner) {
   try {
     const groups = await loadMedia(id, email, owner);
     const imgs = groups.filter((g) => g.kind === 'img');
-    container.innerHTML = imgs.length ? `<div class="gallery">${imgs.map((g) => `<a href="data:${g.mime};base64,${g.parts[0]}" target="_blank"><img src="data:${g.mime};base64,${g.parts[0]}" alt="Foto del tuo ordine"></a>`).join('')}</div>` : '';
-  } catch (e) { console.error(e); container.innerHTML = ''; }
+    container.innerHTML = imgs.length ? `<div class="gallery">${imgs.map((g) => `<img data-photo src="data:${g.mime};base64,${g.parts[0]}" alt="Foto del tuo ordine" style="cursor:pointer">`).join('')}</div>` : '';
+  } catch (e) { log('ERRORE', 'foto ordine:', e.code || '', e); container.innerHTML = ''; }
 }
 
 function watch(user) {

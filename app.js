@@ -1,3 +1,4 @@
+import { log, getLogs, clearLogs, memInfo } from './viewer.js';
 import { firebaseConfig, ALLOWED_EMAILS } from './firebase-config.js';
 import {
   DEFAULT_SETTINGS, parseNum, projectCosts, effectiveCosts, priceInfo, spoolUsage, spoolRemaining,
@@ -14,7 +15,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 
 // Versione dell'app: quando su GitHub ce n'è una nuova (version.json) compare l'avviso "Aggiorna"
-const APP_VERSION = 'listino3d-v22';
+const APP_VERSION = 'listino3d-v23';
 const SQLJS_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.17.0/';
 const COLLS = ['products', 'spools', 'sales', 'accessories', 'requests', 'clients', 'users'];   // progetti, bobine, vendite, accessori, richieste, clienti
 const $ = (id) => document.getElementById(id);
@@ -246,7 +247,7 @@ async function sync() {
     await persist();
     refreshAll();
   } catch (e) {
-    console.error('sync', e);
+    log('ERRORE', 'sincronizzazione:', e.code || '', e);
     lastError = e;
   } finally {
     syncing = false;
@@ -257,7 +258,7 @@ async function sync() {
 
 function startListeners() {
   stopListeners();
-  const onErr = (e) => { console.error('listener', e); lastError = e; updateStatus(); };
+  const onErr = (e) => { log('ERRORE', 'ascolto cloud:', e.code || '', e); lastError = e; updateStatus(); };
   for (const c of COLLS) {
     unsubs.push(onSnapshot(collection(fs, c), (snap) => {
       if (applyRemote(c, snap.docs)) { persist(); refreshAll(); updateStatus(); }
@@ -303,7 +304,7 @@ function go(view) {
   if (view === 'history') renderHistory();
   if (view === 'spools') renderSpools();
   if (view === 'money') renderMoney();
-  if (view === 'settings') { fillSettings(true); updateStatus(); renderNotifySettings(); }
+  if (view === 'settings') { fillSettings(true); updateStatus(); renderNotifySettings(); renderDiagnostics(); }
   show(view);
 }
 
@@ -517,6 +518,7 @@ function renderHistory() {
 let cur = null;   // copia del progetto in modifica
 
 function openProject(id, fromView) {
+  log('INFO', `apro progetto ${id ? id.slice(0, 8) : 'nuovo'}`);
   backView = fromView || (currentView === 'history' ? 'history' : 'projects');
   if (id) {
     const p = getRec('products', id);
@@ -590,7 +592,7 @@ function renderProjectPage() {
       <div class="muted">Aggiunta da ${esc(who(req.creataDa) || '—')} il ${dateIt(req.creataAt)}</div>
       ${req.descrizione ? `<div class="line" style="color:var(--text);white-space:pre-wrap">${esc(req.descrizione)}</div>` : ''}
       ${req.link ? `<a class="btn ghost small" style="display:inline-block;text-decoration:none" href="${esc(/^https?:\/\//i.test(req.link) ? req.link : 'https://' + req.link)}" target="_blank" rel="noopener">🔗 Apri il link</a>` : ''}
-      ${(req.foto || []).length ? `<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">${req.foto.map((f) => `<a href="${f}" target="_blank"><img src="${f}" style="width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid var(--border)"></a>`).join('')}</div>` : ''}
+      ${(req.foto || []).length ? `<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">${req.foto.map((f) => `<img data-photo src="${f}" alt="Foto della richiesta" style="width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid var(--border);cursor:pointer">`).join('')}</div>` : ''}
     </div>` : '';
 
   $('projectPage').innerHTML = `
@@ -1129,7 +1131,7 @@ function bindProjectPage() {
       if (e.type !== 'change') return;
       const files = [...e.target.files];
       $('pMedia').querySelector('.note').textContent = 'Caricamento in corso…';
-      try { await uploadMedia(cur, files); } catch (err) { console.error(err); toast('Caricamento non riuscito'); }
+      try { await uploadMedia(cur, files); } catch (err) { log('ERRORE', 'caricamento foto:', err.code || '', err); toast('Caricamento non riuscito'); }
       return renderMediaBox();
     }
     if (e.target.id === 'pAv') {
@@ -1468,7 +1470,7 @@ function renderRequestPage() {
     <div class="card">
       <h2>📷 Foto</h2>
       <div id="rFoto" style="display:flex;flex-wrap:wrap;gap:8px">${r.foto.map((f, i) => `
-        <div style="position:relative"><img src="${f}" data-zoom="${i}" style="width:96px;height:96px;object-fit:cover;border-radius:10px;border:1px solid var(--border)">
+        <div style="position:relative"><img src="${f}" data-photo alt="Foto ${i + 1}" style="cursor:pointer;width:96px;height:96px;object-fit:cover;border-radius:10px;border:1px solid var(--border)">
         <button data-delfoto="${i}" aria-label="Rimuovi foto" style="position:absolute;top:-6px;right:-6px;padding:2px 8px;border-radius:999px;background:var(--bad);color:#fff;font-size:13px">✕</button></div>`).join('')}</div>
       ${r.foto.length < 3 ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
         <label class="btn small" style="display:inline-block">📷 Scatta foto<input id="rFotoCam" type="file" accept="image/*" capture="environment" hidden></label>
@@ -1565,8 +1567,6 @@ async function requestAction(act) {
 function bindRequestPage() {
   const page = $('requestPage');
   page.addEventListener('click', async (e) => {
-    const z = e.target.closest('[data-zoom]');
-    if (z) { const w = window.open(); if (w) w.document.write(`<img src="${curReq.foto[z.dataset.zoom]}" style="max-width:100%">`); return; }
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.delfoto !== undefined) { readRequestForm(); curReq.foto.splice(Number(b.dataset.delfoto), 1); return renderRequestPage(); }
     if (b.dataset.ract) requestAction(b.dataset.ract);
@@ -1578,7 +1578,7 @@ function bindRequestPage() {
     if (e.target.id === 'rFotoIn' || e.target.id === 'rFotoCam') {
       readRequestForm();
       for (const f of [...e.target.files].slice(0, 3 - curReq.foto.length)) {
-        try { curReq.foto.push(await shrinkImage(f)); } catch { toast('Non riesco a leggere questa foto'); }
+        try { curReq.foto.push(await shrinkImage(f)); log('INFO', `foto richiesta aggiunta (${Math.round(f.size / 1024)} KB)`); } catch (err) { log('ERRORE', 'foto richiesta:', err); toast('Non riesco a leggere questa foto'); }
       }
       renderRequestPage();
     }
@@ -1794,7 +1794,7 @@ async function ntfySend(topic, title, message, tag) {
       body: JSON.stringify({ topic, title, message, tags: [tag || 'printer'], priority: 4, click: APP_URL })
     });
     return r.ok;
-  } catch (e) { console.warn('ntfy', e); return false; }
+  } catch (e) { log('AVVISO', 'notifica non inviata:', e); return false; }
 }
 function notifyOthers(title, message, kind) {
   const me = String(currentUser?.email || '').toLowerCase();
@@ -1804,6 +1804,23 @@ function notifyOthers(title, message, kind) {
     if (!u.ntfyTopic || u.attivo === false || String(u.email).toLowerCase() === me) continue;
     ntfySend(u.ntfyTopic, title, `${message}\n— ${who1}`, tag);
   }
+}
+
+function renderDiagnostics() {
+  const box = $('diagBox'); if (!box) return;
+  const lines = getLogs().slice(-60).reverse();
+  box.innerHTML = `<h2>🪲 Diagnostica</h2>
+    <p class="note">Registro degli eventi e degli errori dell'app (resta salvato anche se l'app si chiude). Se qualcosa non va, tocca "Condividi log" e mandalo a chi ti aiuta.</p>
+    <div class="row2"><button class="btn ghost small" data-dact="share">Condividi log</button><button class="btn danger small" data-dact="clear">Svuota</button></div>
+    <pre style="white-space:pre-wrap;font-size:11px;max-height:260px;overflow:auto;background:var(--bg);padding:8px;border-radius:8px;margin-top:10px">${esc(lines.join('\n')) || 'Nessun evento registrato.'}</pre>`;
+}
+async function diagAction(act) {
+  if (act === 'clear') { if (!confirm('Svuotare il registro?')) return; clearLogs(); return renderDiagnostics(); }
+  const text = `Listino 3D ${APP_VERSION}\n${navigator.userAgent}\n\n` + getLogs().slice(-200).join('\n');
+  try {
+    if (navigator.share) await navigator.share({ title: 'Log Listino 3D', text });
+    else { await navigator.clipboard.writeText(text); toast('Log copiati'); }
+  } catch (e) { if (e.name !== 'AbortError') { try { await navigator.clipboard.writeText(text); toast('Log copiati'); } catch { /* niente */ } } }
 }
 
 function renderNotifySettings() {
@@ -1859,7 +1876,9 @@ async function uploadMedia(p, files) {
   const clientEmail = portalEmailOf(p, D);
   for (const f of files) {
     if (!f.type.startsWith('image/')) { toast(`${f.name}: puoi caricare solo foto`); continue; }
+    log('INFO', `carico foto ${f.name} (${Math.round(f.size / 1024)} KB)`, memInfo());
     const dataUrl = await shrinkImage(f);
+    log('INFO', `foto ridotta a ${Math.round(dataUrl.length / 1024)} KB`);
     const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
     const parts = Math.ceil(b64.length / CHUNK) || 1;
     const groupId = uuid(), createdAt = Date.now();
@@ -1897,11 +1916,12 @@ async function renderMediaBox() {
   const id = cur.id;
   box.innerHTML = title + '<p class="note">Caricamento…</p>';
   let groups = [];
-  try { groups = navigator.onLine ? await mediaList(id) : null; } catch (e) { console.error(e); }
+  try { groups = navigator.onLine ? await mediaList(id) : null; } catch (e) { log('ERRORE', 'lettura foto del progetto:', e.code || '', e); }
   if (!cur || cur.id !== id) return;
+  log('INFO', `foto del progetto: ${groups ? groups.length : 'offline'}`, memInfo());
   const imgs = (groups || []).filter((g) => g.kind === 'img');
   box.innerHTML = title + (groups === null ? '<p class="note">Serve internet per vedere e caricare le foto.</p>' : `
-    <div style="display:flex;flex-wrap:wrap;gap:8px">${imgs.map((g) => `<div style="position:relative"><a href="data:${g.mime};base64,${g.docs[0].data}" target="_blank"><img src="data:${g.mime};base64,${g.docs[0].data}" style="width:96px;height:96px;object-fit:cover;border-radius:10px;border:1px solid var(--border)"></a>
+    <div style="display:flex;flex-wrap:wrap;gap:8px">${imgs.map((g) => `<div style="position:relative"><img data-photo src="data:${g.mime};base64,${g.docs[0].data}" alt="Foto" style="cursor:pointer;width:96px;height:96px;object-fit:cover;border-radius:10px;border:1px solid var(--border)">
       <button data-mdel="${esc(g.groupId)}" aria-label="Elimina foto" style="position:absolute;top:-6px;right:-6px;padding:2px 8px;border-radius:999px;background:var(--bad);color:#fff;font-size:13px">✕</button></div>`).join('')}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
       <label class="btn small" style="display:inline-block">📷 Scatta foto<input id="mCam" type="file" accept="image/*" capture="environment" hidden></label>
@@ -1939,7 +1959,7 @@ async function refreshPortals() {
       await deleteDoc(doc(fs, 'portal', id));
       await setMediaClientEmail(id, '');
     }
-  } catch (e) { console.warn('portal', e); }
+  } catch (e) { log('ERRORE', 'pagina cliente:', e.code || '', e); }
 }
 
 function portalCardHtml(p, D) {
@@ -2151,6 +2171,7 @@ function bindEvents() {
   document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => go(b.dataset.view)));
   bindProjectPage();
   $('saveSettingsBtn').addEventListener('click', saveSettings);
+  $('diagBox').addEventListener('click', (e) => { const b = e.target.closest('[data-dact]'); if (b) diagAction(b.dataset.dact); });
   $('notifyBox').addEventListener('click', (e) => { const b = e.target.closest('[data-nact]'); if (b) notifyAction(b.dataset.nact); });
   $('notifyBox').addEventListener('change', (e) => { if (e.target.id === 'nAttivo') notifyAction('toggle'); });
   $('syncBtn').addEventListener('click', sync);
@@ -2209,6 +2230,7 @@ async function applyUpdate() {
 }
 
 async function start() {
+  log('INFO', `avvio ${APP_VERSION}`, navigator.userAgent.replace(/^Mozilla\/5.0 /, '').slice(0, 120), memInfo());
   bindEvents();
   $('updateBar').addEventListener('click', applyUpdate);
   checkUpdate();
